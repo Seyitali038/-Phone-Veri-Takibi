@@ -1,0 +1,101 @@
+name: iOS IPA Paketle (Veri Takip)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: macOS üzerinde derle ve .ipa üret
+    runs-on: macos-15
+
+    steps:
+      - name: Kaynak kodunu çek
+        uses: actions/checkout@v4
+
+      - name: Xcode sürümünü göster
+        run: xcodebuild -version
+
+      - name: XcodeGen kontrolü ve proje üretimi
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: VeriTakip (Ana Uygulama + Widget) derle
+        run: |
+          xcodebuild clean build \
+            -project VeriTakip.xcodeproj \
+            -scheme VeriTakip \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_full \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: VeriTakip.ipa paketini oluştur
+        run: |
+          mkdir -p dist_full/Payload
+          cp -R "build_full/Build/Products/Release-iphoneos/VeriTakip.app" "dist_full/Payload/"
+          cd dist_full
+          zip -qry "../VeriTakip.ipa" Payload
+          cd ..
+          ls -lh VeriTakip.ipa
+
+      - name: VeriTakip-Lite (Tek App ID / Widget'sız Yedek) derle
+        run: |
+          xcodebuild clean build \
+            -project VeriTakip.xcodeproj \
+            -scheme VeriTakipLite \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_lite \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: VeriTakip-Lite.ipa paketini oluştur
+        run: |
+          mkdir -p dist_lite/Payload
+          cp -R "build_lite/Build/Products/Release-iphoneos/VeriTakip.app" "dist_lite/Payload/"
+          cd dist_lite
+          zip -qry "../VeriTakip-Lite.ipa" Payload
+          cd ..
+          ls -lh VeriTakip-Lite.ipa
+
+      - name: IPA dosyalarını GitHub Actions Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeriTakip-iOS-IPA
+          path: |
+            VeriTakip.ipa
+            VeriTakip-Lite.ipa
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: GitHub Releases sayfasına otomatik yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "Veri Takip v1.0.${{ github.run_number }}"
+          body: |
+            ### 📦 Hazır iPhone Kurulum Paketleri (.ipa)
+            - **`VeriTakip.ipa` (Önerilen Tam Sürüm):** Ana uygulama + Ana Ekran & Kilit Ekranı Widget'ı dahildir.
+            - **`VeriTakip-Lite.ipa` (Yedek Sürüm):** Ücretsiz Apple ID haftalık App ID limitine takılırsanız tek App ID kullanan Widget'sız sürümdür.
+
+            Windows bilgisayardan ücretsiz kurulum için **Sideloadly** aracına `.ipa` dosyasını sürükleyip bırakmanız yeterlidir.
+          files: |
+            VeriTakip.ipa
+            VeriTakip-Lite.ipa
